@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+
+# Data (Datasets are large)
+data/
+
+# LaTeX build artifacts (ignore temp files, keep PDF/TEX)
+*.aux
+*.log
+*.out
+*.toc
+
+# Do NOT ignore the results folder and benchmark results
+!results/
+!benchmark_results.txt
