@@ -33,6 +33,14 @@ class ResNetBackbone(nn.Module):
         c4 = self.layer3(c3)
         c5 = self.layer4(c4)
         return c3, c4, c5
+    
+    def train(self, mode=True):
+        super().train(mode)
+        for m in self.modules():
+            if isinstance(m, nn.BatchNorm2d):
+                m.eval()
+                m.weight.requires_grad = False
+                m.bias.requires_grad = False
 
 
 class FeaturePyramidNetwork(nn.Module):
@@ -47,7 +55,7 @@ class FeaturePyramidNetwork(nn.Module):
         self.smooth_p4 = nn.Conv2d(out_channels, out_channels, 3, padding=1)
         self.smooth_p3 = nn.Conv2d(out_channels, out_channels, 3, padding=1)
 
-        self.p6 = nn.Conv2d(in_channels_list[2], out_channels, 3, stride=2, padding=1)
+        self.p6 = nn.Conv2d(out_channels, out_channels, 3, stride=2, padding=1)
         self.p7 = nn.Conv2d(out_channels, out_channels, 3, stride=2, padding=1)
 
     def forward(self, c3, c4, c5):
@@ -60,7 +68,7 @@ class FeaturePyramidNetwork(nn.Module):
         p3_in = self.lateral_c3(c3) + nn.functional.interpolate(p4_in, size=c3.shape[-2:], mode='nearest')
         p3 = self.smooth_p3(p3_in)
 
-        p6 = self.p6(c5)
+        p6 = self.p6(p5)
         p7 = self.p7(nn.functional.relu(p6))
 
         return [p3, p4, p5, p6, p7]
@@ -124,6 +132,11 @@ class RetinaNet(nn.Module):
         self.reg_head = RegressionHead()
 
     def forward(self, images):
+        device = images.device
+        mean = torch.tensor([0.485, 0.456, 0.406], device=device).view(1, 3, 1, 1)
+        std = torch.tensor([0.229, 0.224, 0.225], device=device).view(1, 3, 1, 1)
+        images = (images - mean) / std
+
         c3, c4, c5 = self.backbone(images)
         features = self.fpn(c3, c4, c5)
 

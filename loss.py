@@ -117,11 +117,24 @@ class RetinaNetLoss(nn.Module):
         all_cls_targets = torch.stack(all_cls_targets)
         all_reg_targets = torch.stack(all_reg_targets)
 
-        # Normalize per image then average over batch — matches paper §4.1 and torchvision
-        cls_loss = sum(
-            self._focal_loss_per_image(cls_preds[i], all_cls_targets[i])
-            for i in range(batch_size)
-        ) / batch_size
+        # Normalize as per torchvision
+        valid = all_cls_targets > -1
+        logits = cls_preds[valid]
+        valid_targets = all_cls_targets[valid]
+
+        one_hot = torch.zeros(valid_targets.shape[0], self.num_classes + 1, device=logits.device)
+        one_hot.scatter_(1, valid_targets.unsqueeze(1), 1.0)
+        one_hot = one_hot[:, 1:]
+
+        prob = torch.sigmoid(logits)
+        bce = F.binary_cross_entropy_with_logits(logits, one_hot, reduction='none')
+
+        p_t = prob * one_hot + (1.0 - prob) * (1.0 - one_hot)
+        alpha_t = self.alpha * one_hot + (1.0 - self.alpha) * (1.0 - one_hot)
+        focal_weight = alpha_t * (1.0 - p_t).pow(self.gamma)
+
+        global_num_pos = max(1, (all_cls_targets > 0).sum().item())
+        cls_loss = (focal_weight * bce).sum() / global_num_pos
 
         pos = all_cls_targets > 0
         if pos.sum() > 0:
